@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -34,12 +35,14 @@ import com.example.data.CloudAskRepository
 import com.example.notifications.NotificationHelper
 import com.example.ui.AdminDashboardScreen
 import com.example.ui.AppointmentDetailScreen
+import com.example.ui.FirebaseConfigMissingScreen
 import com.example.ui.GoogleSignInGateScreen
 import com.example.ui.LoginScreen
 import com.example.ui.PartnerDashboardScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.MainViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -47,7 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        NotificationHelper.ensureChannels(this)
+        runCatching { NotificationHelper.ensureChannels(this) }
         setContent {
             MyApplicationTheme {
                 AppContent()
@@ -58,6 +61,19 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) {
+        runCatching {
+            FirebaseApp.getApps(context).isNotEmpty() ||
+                FirebaseApp.initializeApp(context) != null
+        }.getOrDefault(false)
+    }
+
+    if (!isFirebaseReady) {
+        FirebaseConfigMissingScreen()
+        return
+    }
+
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
