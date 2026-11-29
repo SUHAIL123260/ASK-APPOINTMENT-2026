@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.getAppSigningSha1
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutGoogleAccount
 import com.example.ui.theme.AadhaarBlue
@@ -210,6 +211,8 @@ fun GoogleSignInGateScreen(
                                 scope = scope,
                                 onAuthCancelled = {
                                     isLoading = false
+                                    val sha1 = getAppSigningSha1(context)
+                                    authError = "Google Sign-In did not complete. Please select your Google account again. (APK SHA-1: $sha1)"
                                 }
                             )
                         },
