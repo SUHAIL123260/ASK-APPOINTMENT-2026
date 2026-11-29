@@ -1,0 +1,334 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized ASK Centre administrator account.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Verified administrator email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin record was created (client submits FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin record was last updated (client submits FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["email", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global ASK Centre configuration and CSC partner commission rate.",
+      "type": "object",
+      "properties": {
+        "centreName": {
+          "type": "string",
+          "description": "Display name of the Aadhaar Seva Kendra."
+        },
+        "centreAddress": {
+          "type": "string",
+          "description": "Physical address of the Aadhaar Seva Kendra."
+        },
+        "centrePhone": {
+          "type": "string",
+          "description": "Support phone/WhatsApp hotline."
+        },
+        "centreEmail": {
+          "type": "string",
+          "description": "Support email address."
+        },
+        "commissionAmount": {
+          "type": "number",
+          "description": "Commission amount in INR earned per approved appointment."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update."
+        }
+      },
+      "required": [
+        "centreName",
+        "centreAddress",
+        "centrePhone",
+        "centreEmail",
+        "commissionAmount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CscPartner": {
+      "title": "CscPartner",
+      "description": "Authorized CSC Partner centre registered by the ASK Admin.",
+      "type": "object",
+      "properties": {
+        "partnerId": {
+          "type": "string",
+          "description": "Unique CSC Partner code (e.g., CSC2045) matching the document ID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Partner operator full name."
+        },
+        "cscName": {
+          "type": "string",
+          "description": "CSC Centre name printed on official appointment slips."
+        },
+        "password": {
+          "type": "string",
+          "description": "Partner login passcode assigned by Admin."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the CSC partner account is currently active."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Google account linked to this CSC partner (empty until claimed)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update."
+        }
+      },
+      "required": [
+        "partnerId",
+        "name",
+        "cscName",
+        "password",
+        "active",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Aadhaar Seva Kendra appointment request and instant auto-approved slip record.",
+      "type": "object",
+      "properties": {
+        "partnerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the partner who created the appointment."
+        },
+        "partnerId": {
+          "type": "string",
+          "description": "CSC Partner ID (references /csc_partners/{partnerId})."
+        },
+        "cscPartnerName": {
+          "type": "string",
+          "description": "Snapshot of the partner operator name."
+        },
+        "cscCentreName": {
+          "type": "string",
+          "description": "Snapshot of the CSC centre name printed on the slip."
+        },
+        "appointmentId": {
+          "type": "string",
+          "description": "Official generated appointment reference (e.g., ASK-2026-1001)."
+        },
+        "tokenNumber": {
+          "type": "string",
+          "description": "Assigned queue token (e.g., T-001)."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Applicant full name."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "description": "Applicant mobile number."
+        },
+        "aadhaarMasked": {
+          "type": "string",
+          "description": "Masked 12-digit Aadhaar (e.g., XXXX-XXXX-1234)."
+        },
+        "fatherHusbandName": {
+          "type": "string",
+          "description": "Father or husband name."
+        },
+        "dob": {
+          "type": "string",
+          "description": "Applicant date of birth."
+        },
+        "gender": {
+          "type": "string",
+          "description": "Applicant gender."
+        },
+        "village": {
+          "type": "string",
+          "description": "Applicant village or town."
+        },
+        "address": {
+          "type": "string",
+          "description": "Applicant full address."
+        },
+        "pinCode": {
+          "type": "string",
+          "description": "Postal PIN code."
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "Requested Aadhaar enrollment or update service."
+        },
+        "photographPath": {
+          "type": "string",
+          "description": "Optional attached photograph status/path."
+        },
+        "aadhaarCopyPath": {
+          "type": "string",
+          "description": "Optional attached Aadhaar copy status/path."
+        },
+        "supportingDocPath": {
+          "type": "string",
+          "description": "Optional supporting proof status/path."
+        },
+        "cscStampPath": {
+          "type": "string",
+          "description": "Optional CSC verification stamp status/path."
+        },
+        "remarks": {
+          "type": "string",
+          "description": "Optional remarks."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED"],
+          "description": "Current workflow status (auto-approved to APPROVED upon partner submission)."
+        },
+        "rejectionReason": {
+          "type": "string",
+          "description": "Optional rejection reason entered by Admin."
+        },
+        "appointmentDate": {
+          "type": "string",
+          "description": "Scheduled appointment date (DD-MM-YYYY)."
+        },
+        "appointmentTime": {
+          "type": "string",
+          "description": "Scheduled appointment time slot."
+        },
+        "qrCodeData": {
+          "type": "string",
+          "description": "Optional verification QR payload."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update."
+        }
+      },
+      "required": [
+        "partnerUid",
+        "partnerId",
+        "cscPartnerName",
+        "cscCentreName",
+        "appointmentId",
+        "tokenNumber",
+        "customerName",
+        "mobileNumber",
+        "aadhaarMasked",
+        "fatherHusbandName",
+        "dob",
+        "gender",
+        "village",
+        "address",
+        "pinCode",
+        "serviceType",
+        "status",
+        "appointmentDate",
+        "appointmentTime",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommissionPayment": {
+      "title": "CommissionPayment",
+      "description": "Commission settlement payment recorded by Admin for a CSC Partner.",
+      "type": "object",
+      "properties": {
+        "partnerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the partner receiving payment (may be empty if partner not linked yet)."
+        },
+        "partnerId": {
+          "type": "string",
+          "description": "CSC Partner ID (references /csc_partners/{partnerId})."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Payment amount in INR."
+        },
+        "referenceId": {
+          "type": "string",
+          "description": "Optional transaction reference ID."
+        },
+        "remarks": {
+          "type": "string",
+          "description": "Optional payout remarks."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update."
+        }
+      },
+      "required": [
+        "partnerUid",
+        "partnerId",
+        "amount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized ASK Admin accounts."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global ASK Centre configuration document (global)."
+    },
+    "/csc_partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/CscPartner" },
+      "description": "Registered CSC Partner centres keyed by uppercase partnerId."
+    },
+    "/appointments/{appointmentDocId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Customer Aadhaar appointments submitted by CSC Partners."
+    },
+    "/commission_payments/{paymentDocId}": {
+      "schema": { "$ref": "#/entities/CommissionPayment" },
+      "description": "Commission payout ledger entries recorded by Admin."
+    }
+  }
+}

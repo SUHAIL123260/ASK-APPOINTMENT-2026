@@ -1,0 +1,237 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'sapathahmad@gmail.com' &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidAdmin(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppSettings(data) {
+      return data.centreName is string && data.centreName.size() >= 1 && data.centreName.size() <= 120 &&
+             data.centreAddress is string && data.centreAddress.size() <= 300 &&
+             data.centrePhone is string && data.centrePhone.size() <= 30 &&
+             data.centreEmail is string && data.centreEmail.size() <= 120 &&
+             data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 100000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCscPartner(data, docId) {
+      return data.partnerId is string && data.partnerId == docId &&
+             data.partnerId.size() >= 2 && data.partnerId.size() <= 40 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.cscName is string && data.cscName.size() <= 120 &&
+             data.password is string && data.password.size() >= 1 && data.password.size() <= 100 &&
+             data.active is bool &&
+             data.ownerUid is string && data.ownerUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppointment(data) {
+      return data.partnerUid is string && data.partnerUid.size() >= 1 && data.partnerUid.size() <= 128 &&
+             data.partnerId is string && isValidId(data.partnerId) && data.partnerId.size() >= 2 && data.partnerId.size() <= 40 &&
+             data.cscPartnerName is string && data.cscPartnerName.size() <= 100 &&
+             data.cscCentreName is string && data.cscCentreName.size() <= 120 &&
+             data.appointmentId is string && data.appointmentId.size() <= 40 &&
+             data.tokenNumber is string && data.tokenNumber.size() <= 20 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             data.mobileNumber is string && data.mobileNumber.size() >= 1 && data.mobileNumber.size() <= 20 &&
+             data.aadhaarMasked is string && data.aadhaarMasked.size() >= 1 && data.aadhaarMasked.size() <= 25 &&
+             data.fatherHusbandName is string && data.fatherHusbandName.size() >= 1 && data.fatherHusbandName.size() <= 100 &&
+             data.dob is string && data.dob.size() >= 1 && data.dob.size() <= 30 &&
+             data.gender is string && data.gender.size() >= 1 && data.gender.size() <= 20 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 100 &&
+             data.address is string && data.address.size() >= 1 && data.address.size() <= 300 &&
+             data.pinCode is string && data.pinCode.size() >= 1 && data.pinCode.size() <= 12 &&
+             data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 80 &&
+             (!('photographPath' in data) || data.photographPath == null || (data.photographPath is string && data.photographPath.size() <= 300)) &&
+             (!('aadhaarCopyPath' in data) || data.aadhaarCopyPath == null || (data.aadhaarCopyPath is string && data.aadhaarCopyPath.size() <= 300)) &&
+             (!('supportingDocPath' in data) || data.supportingDocPath == null || (data.supportingDocPath is string && data.supportingDocPath.size() <= 300)) &&
+             (!('cscStampPath' in data) || data.cscStampPath == null || (data.cscStampPath is string && data.cscStampPath.size() <= 300)) &&
+             (!('remarks' in data) || data.remarks == null || (data.remarks is string && data.remarks.size() <= 500)) &&
+             data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+             data.appointmentDate is string && data.appointmentDate.size() <= 30 &&
+             data.appointmentTime is string && data.appointmentTime.size() <= 30 &&
+             (!('qrCodeData' in data) || data.qrCodeData == null || (data.qrCodeData is string && data.qrCodeData.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommissionPayment(data) {
+      return data.partnerUid is string && data.partnerUid.size() <= 128 &&
+             data.partnerId is string && isValidId(data.partnerId) && data.partnerId.size() >= 2 && data.partnerId.size() <= 40 &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+             (!('referenceId' in data) || data.referenceId == null || (data.referenceId is string && data.referenceId.size() <= 80)) &&
+             (!('remarks' in data) || data.remarks == null || (data.remarks is string && data.remarks.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin() &&
+                       isValidId(uid) &&
+                       incoming().keys().hasAll(['email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['email', 'createdAt', 'updatedAt']) &&
+                       isValidAdmin(incoming());
+      allow update: if isBootstrappedAdmin() &&
+                       isValidId(uid) &&
+                       isValidAdmin(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if isBootstrappedAdmin() && isValidId(uid);
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(settingId) &&
+                       incoming().keys().hasAll(['centreName', 'centreAddress', 'centrePhone', 'centreEmail', 'commissionAmount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['centreName', 'centreAddress', 'centrePhone', 'centreEmail', 'commissionAmount', 'createdAt', 'updatedAt']) &&
+                       isValidAppSettings(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(settingId) &&
+                       isValidAppSettings(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['centreName', 'centreAddress', 'centrePhone', 'centreEmail', 'commissionAmount', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /csc_partners/{partnerId} {
+      allow get: if isSignedIn() && isValidId(partnerId) && (
+        isAdmin() ||
+        resource == null ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.ownerUid == ''
+      );
+      allow list: if isBootstrappedAdmin() ||
+                     (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAdmin() &&
+                       isValidId(partnerId) &&
+                       incoming().keys().hasAll(['partnerId', 'name', 'cscName', 'password', 'active', 'ownerUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['partnerId', 'name', 'cscName', 'password', 'active', 'ownerUid', 'createdAt', 'updatedAt']) &&
+                       isValidCscPartner(incoming(), partnerId);
+      allow update: if isSignedIn() &&
+                       isValidId(partnerId) &&
+                       isValidCscPartner(incoming(), partnerId) &&
+                       incoming().partnerId == existing().partnerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cscName', 'password', 'active', 'ownerUid', 'updatedAt'])) ||
+                         (
+                           existing().ownerUid == '' &&
+                           existing().active == true &&
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().password == existing().password &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isAdmin() && isValidId(partnerId);
+    }
+
+    match /appointments/{appointmentDocId} {
+      allow get: if isSignedIn() && isValidId(appointmentDocId) && (
+        isAdmin() ||
+        (resource != null && resource.data.partnerUid == request.auth.uid)
+      );
+      allow list: if isBootstrappedAdmin() ||
+                     (isSignedIn() && resource.data.partnerUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(appointmentDocId) &&
+                       incoming().keys().hasAll([
+                         'partnerUid', 'partnerId', 'cscPartnerName', 'cscCentreName',
+                         'appointmentId', 'tokenNumber', 'customerName', 'mobileNumber',
+                         'aadhaarMasked', 'fatherHusbandName', 'dob', 'gender',
+                         'village', 'address', 'pinCode', 'serviceType', 'status',
+                         'appointmentDate', 'appointmentTime', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'partnerUid', 'partnerId', 'cscPartnerName', 'cscCentreName',
+                         'appointmentId', 'tokenNumber', 'customerName', 'mobileNumber',
+                         'aadhaarMasked', 'fatherHusbandName', 'dob', 'gender',
+                         'village', 'address', 'pinCode', 'serviceType',
+                         'photographPath', 'aadhaarCopyPath', 'supportingDocPath', 'cscStampPath',
+                         'remarks', 'status', 'rejectionReason', 'appointmentDate',
+                         'appointmentTime', 'qrCodeData', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAppointment(incoming()) &&
+                       (incoming().partnerUid == request.auth.uid || isAdmin()) &&
+                       incoming().status in ['PENDING', 'APPROVED'] &&
+                       exists(/databases/$(database)/documents/csc_partners/$(incoming().partnerId)) &&
+                       get(/databases/$(database)/documents/csc_partners/$(incoming().partnerId)).data.active == true &&
+                       (isAdmin() || get(/databases/$(database)/documents/csc_partners/$(incoming().partnerId)).data.ownerUid == request.auth.uid);
+      allow update: if isAdmin() &&
+                       isValidId(appointmentDocId) &&
+                       isValidAppointment(incoming()) &&
+                       incoming().partnerUid == existing().partnerUid &&
+                       incoming().partnerId == existing().partnerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'appointmentId', 'tokenNumber', 'appointmentDate',
+                         'appointmentTime', 'qrCodeData', 'rejectionReason',
+                         'cscPartnerName', 'cscCentreName', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin() && isValidId(appointmentDocId);
+    }
+
+    match /commission_payments/{paymentDocId} {
+      allow get: if isSignedIn() && isValidId(paymentDocId) && (
+        isAdmin() ||
+        (resource != null && resource.data.partnerUid == request.auth.uid && resource.data.partnerUid != '')
+      );
+      allow list: if isBootstrappedAdmin() ||
+                     (isSignedIn() && resource.data.partnerUid == request.auth.uid);
+      allow create: if isAdmin() &&
+                       isValidId(paymentDocId) &&
+                       incoming().keys().hasAll(['partnerUid', 'partnerId', 'amount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['partnerUid', 'partnerId', 'amount', 'referenceId', 'remarks', 'createdAt', 'updatedAt']) &&
+                       isValidCommissionPayment(incoming()) &&
+                       exists(/databases/$(database)/documents/csc_partners/$(incoming().partnerId));
+      allow update: if isAdmin() &&
+                       isValidId(paymentDocId) &&
+                       isValidCommissionPayment(incoming()) &&
+                       incoming().partnerId == existing().partnerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['partnerUid', 'amount', 'referenceId', 'remarks', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(paymentDocId);
+    }
+  }
+}

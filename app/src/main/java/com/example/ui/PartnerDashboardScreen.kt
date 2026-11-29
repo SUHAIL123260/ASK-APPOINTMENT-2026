@@ -40,7 +40,7 @@ import java.util.*
 fun PartnerDashboardScreen(
     viewModel: MainViewModel,
     onLogout: () -> Unit,
-    onNavigateToAppointmentDetail: (Int) -> Unit
+    onNavigateToAppointmentDetail: (String) -> Unit
 ) {
     val currentPartnerId by viewModel.currentPartnerId.collectAsState()
     val currentPartnerName by viewModel.currentPartnerName.collectAsState()
@@ -160,7 +160,7 @@ fun PartnerNewAppointmentTab(
     cscDisplayName: String,
     partnerName: String,
     partnerId: String,
-    onNavigateToAppointmentDetail: (Int) -> Unit
+    onNavigateToAppointmentDetail: (String) -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -184,7 +184,8 @@ fun PartnerNewAppointmentTab(
     var isCscStampUploaded by remember { mutableStateOf(false) } // Mandatory!
 
     var formError by remember { mutableStateOf<String?>(null) }
-    var newlyCreatedId by remember { mutableStateOf<Int?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var newlyCreatedAppointment by remember { mutableStateOf<Appointment?>(null) }
 
     val serviceTypes = listOf(
         "Mobile Update", "Address Update", "Name Update", "DOB Update", "Gender Update",
@@ -192,7 +193,8 @@ fun PartnerNewAppointmentTab(
         "Demographic Update", "Child Aadhaar", "New Aadhaar Enrollment", "Other"
     )
 
-    if (newlyCreatedId != null) {
+    if (newlyCreatedAppointment != null) {
+        val approvedApp = newlyCreatedAppointment!!
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -212,21 +214,29 @@ fun PartnerNewAppointmentTab(
                         .background(StateGreen.copy(alpha = 0.15f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.CheckCircle, "Success", tint = StateGreen, modifier = Modifier.size(36.dp))
+                    Icon(Icons.Default.Verified, "Auto-Approved", tint = StateGreen, modifier = Modifier.size(36.dp))
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Aadhaar Request Submitted!",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = AadhaarBlue),
+                    text = "Appointment Auto-Approved!",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = StateGreen),
                     textAlign = TextAlign.Center
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "The Aadhaar update details and documents have been successfully submitted to the ASK Admin for verification and scheduling. Once approved, the official Token, Appointment ID, and secure QR Slip will be generated automatically for printing.",
+                    text = "ID: ${approvedApp.appointmentId}  •  Token: ${approvedApp.tokenNumber}\nSlot: ${approvedApp.appointmentDate} at ${approvedApp.appointmentTime}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = AadhaarBlue),
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Your appointment has been instantly approved, synced to ASK Admin, and the official QR Slip is ready for download or printing.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray,
                     textAlign = TextAlign.Center,
@@ -237,7 +247,7 @@ fun PartnerNewAppointmentTab(
 
                 Button(
                     onClick = {
-                        onNavigateToAppointmentDetail(newlyCreatedId!!)
+                        onNavigateToAppointmentDetail(approvedApp.docId)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -246,9 +256,9 @@ fun PartnerNewAppointmentTab(
                     colors = ButtonDefaults.buttonColors(containerColor = AadhaarBlue),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Icon(Icons.Default.Info, "Details")
+                    Icon(Icons.Default.QrCode2, "Official Slip")
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("VIEW REGISTRATION STATUS", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("VIEW OFFICIAL A5 SLIP", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -270,7 +280,7 @@ fun PartnerNewAppointmentTab(
                         isAadhaarCopyUploaded = false
                         isSupportDocUploaded = false
                         isCscStampUploaded = false
-                        newlyCreatedId = null
+                        newlyCreatedAppointment = null
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -539,6 +549,8 @@ fun PartnerNewAppointmentTab(
 
                     Button(
                         onClick = {
+                            isSubmitting = true
+                            formError = null
                             viewModel.createAppointment(
                                 customerName = custName,
                                 mobileNumber = custMobile,
@@ -555,24 +567,37 @@ fun PartnerNewAppointmentTab(
                                 supportingDocPath = if (isSupportDocUploaded) "doc_path" else null,
                                 cscStampPath = if (isCscStampUploaded) "csc_stamp_path" else null,
                                 remarks = remarks,
-                                onSuccess = { insertedId ->
-                                    newlyCreatedId = insertedId
+                                onSuccess = { createdApp ->
+                                    isSubmitting = false
+                                    newlyCreatedAppointment = createdApp
                                     formError = null
                                 },
                                 onError = {
+                                    isSubmitting = false
                                     formError = it
                                 }
                             )
                         },
+                        enabled = !isSubmitting,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
                             .testTag("submit_appointment_btn"),
                         colors = ButtonDefaults.buttonColors(containerColor = SaffronOrange)
                     ) {
-                        Icon(Icons.Default.UploadFile, "Upload")
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("SUBMIT APPOINTMENT SLIP", fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("SUBMITTING & APPROVING...", fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                        } else {
+                            Icon(Icons.Default.UploadFile, "Upload")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("SUBMIT & AUTO-APPROVE SLIP", fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                        }
                     }
                 }
             }
@@ -644,7 +669,7 @@ fun DocumentUploadRow(
 fun PartnerHistoryTab(
     myAppointments: List<Appointment>,
     cscDisplayName: String = "",
-    onNavigateToAppointmentDetail: (Int) -> Unit
+    onNavigateToAppointmentDetail: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
@@ -675,12 +700,12 @@ fun PartnerHistoryTab(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(myAppointments, key = { it.id }) { app ->
+                items(myAppointments, key = { it.docId.ifBlank { it.id.toString() } }) { app ->
                     val label = app.cscCentreName.ifBlank { cscDisplayName.ifBlank { app.cscPartnerName } }
                     AppointmentCard(
                         app = app,
                         cscDisplayName = label.ifBlank { null },
-                        onClick = { onNavigateToAppointmentDetail(app.id) }
+                        onClick = { onNavigateToAppointmentDetail(app.docId) }
                     )
                 }
             }
