@@ -40,7 +40,7 @@ import java.util.*
 fun PartnerDashboardScreen(
     viewModel: MainViewModel,
     onLogout: () -> Unit,
-    onNavigateToAppointmentDetail: (String) -> Unit
+    onNavigateToAppointmentDetail: (Int) -> Unit
 ) {
     val currentPartnerId by viewModel.currentPartnerId.collectAsState()
     val currentPartnerName by viewModel.currentPartnerName.collectAsState()
@@ -160,7 +160,7 @@ fun PartnerNewAppointmentTab(
     cscDisplayName: String,
     partnerName: String,
     partnerId: String,
-    onNavigateToAppointmentDetail: (String) -> Unit
+    onNavigateToAppointmentDetail: (Int) -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -236,7 +236,7 @@ fun PartnerNewAppointmentTab(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Your appointment has been instantly approved, synced to ASK Admin, and the official QR Slip is ready for download or printing.",
+                    text = "Your appointment has been instantly approved, saved to ASK Centre, and the official QR Slip is ready for download or printing.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray,
                     textAlign = TextAlign.Center,
@@ -247,7 +247,7 @@ fun PartnerNewAppointmentTab(
 
                 Button(
                     onClick = {
-                        onNavigateToAppointmentDetail(approvedApp.docId)
+                        onNavigateToAppointmentDetail(approvedApp.id)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -669,7 +669,7 @@ fun DocumentUploadRow(
 fun PartnerHistoryTab(
     myAppointments: List<Appointment>,
     cscDisplayName: String = "",
-    onNavigateToAppointmentDetail: (String) -> Unit
+    onNavigateToAppointmentDetail: (Int) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
@@ -700,12 +700,12 @@ fun PartnerHistoryTab(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(myAppointments, key = { it.docId.ifBlank { it.id.toString() } }) { app ->
+                items(myAppointments, key = { it.id }) { app ->
                     val label = app.cscCentreName.ifBlank { cscDisplayName.ifBlank { app.cscPartnerName } }
                     AppointmentCard(
                         app = app,
                         cscDisplayName = label.ifBlank { null },
-                        onClick = { onNavigateToAppointmentDetail(app.docId) }
+                        onClick = { onNavigateToAppointmentDetail(app.id) }
                     )
                 }
             }

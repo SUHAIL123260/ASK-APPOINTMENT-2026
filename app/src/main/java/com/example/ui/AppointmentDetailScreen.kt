@@ -38,7 +38,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppointmentDetailScreen(
-    appointmentDocId: String,
+    appointmentId: Int,
     viewModel: MainViewModel,
     onBack: () -> Unit
 ) {
@@ -49,8 +49,8 @@ fun AppointmentDetailScreen(
     val partners by viewModel.partners.collectAsState()
     val currentRole by viewModel.currentRole.collectAsState()
 
-    val app = remember(appointments, appointmentDocId) {
-        appointments.find { it.docId == appointmentDocId }
+    val app = remember(appointments, appointmentId) {
+        appointments.find { it.id == appointmentId }
     }
 
     val partner = remember(partners, app) {
@@ -231,7 +231,7 @@ fun AppointmentDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.approveAppointment(app.docId, dateVal, timeVal)
+                        viewModel.approveAppointment(app.id, dateVal, timeVal)
                         showApproveDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StateGreen),
@@ -267,7 +267,7 @@ fun AppointmentDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.rejectAppointment(app.docId, reasonVal)
+                        viewModel.rejectAppointment(app.id, reasonVal)
                         showRejectDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StateRed),
@@ -310,7 +310,7 @@ fun AppointmentDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.rescheduleAppointment(app.docId, dateVal, timeVal)
+                        viewModel.rescheduleAppointment(app.id, dateVal, timeVal)
                         showRescheduleDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AadhaarBlue)

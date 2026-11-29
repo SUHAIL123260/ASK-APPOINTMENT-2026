@@ -11,8 +11,7 @@ data class CscPartner(
     val cscName: String = "", // e.g. "Razvi Jan Seva Kendra"
     val password: String,
     val isActive: Boolean = true,
-    val createdAt: Long = System.currentTimeMillis(),
-    val ownerUid: String = ""
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "appointments")
@@ -43,9 +42,7 @@ data class Appointment(
     val appointmentDate: String, // "DD-MM-YYYY"
     val appointmentTime: String, // "HH:MM AM/PM"
     val qrCodeData: String? = null,
-    val createdAt: Long = System.currentTimeMillis(),
-    val docId: String = "",
-    val partnerUid: String = ""
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "commission_payments")
@@ -55,9 +52,7 @@ data class CommissionPayment(
     val amount: Double,
     val paymentDate: Long = System.currentTimeMillis(),
     val referenceId: String?,
-    val remarks: String?,
-    val docId: String = "",
-    val partnerUid: String = ""
+    val remarks: String?
 )
 
 @Entity(tableName = "app_settings")

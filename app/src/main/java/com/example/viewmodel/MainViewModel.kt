@@ -1,46 +1,26 @@
 package com.example.viewmodel
 
-import android.util.Log
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppDatabase
 import com.example.data.Appointment
-import com.example.data.CloudAskRepository
+import com.example.data.AskRepository
 import com.example.data.CommissionPayment
 import com.example.data.CscPartner
-import com.example.notifications.NotificationHelper
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class NotificationAlert(
-    val channelId: String,
-    val title: String,
-    val message: String,
-    val notificationId: Int
-)
-
-@OptIn(ExperimentalCoroutinesApi::class)
-class MainViewModel(
-    private val cloudRepo: CloudAskRepository,
-    private val currentUserId: String
-) : ViewModel() {
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = AskRepository(AppDatabase.getDatabase(application).askDao())
 
     private val _currentRole = MutableStateFlow<String?>(null) // "ADMIN", "PARTNER", null
     val currentRole: StateFlow<String?> = _currentRole.asStateFlow()
@@ -56,12 +36,6 @@ class MainViewModel(
 
     private val _loginError = MutableStateFlow<String?>(null)
     val loginError: StateFlow<String?> = _loginError.asStateFlow()
-
-    private val _isAuthLoading = MutableStateFlow(false)
-    val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
-
-    private val _syncError = MutableStateFlow<String?>(null)
-    val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     // === Live Settings ===
     private val _commissionAmount = MutableStateFlow(100.0)
@@ -79,6 +53,9 @@ class MainViewModel(
     private val _centreEmail = MutableStateFlow("")
     val centreEmail: StateFlow<String> = _centreEmail.asStateFlow()
 
+    private var adminUsernameSetting = "admin"
+    private var adminPasswordSetting = "admin123"
+
     // === Filter properties ===
     private val _appointmentSearchQuery = MutableStateFlow("")
     val appointmentSearchQuery: StateFlow<String> = _appointmentSearchQuery.asStateFlow()
@@ -86,174 +63,57 @@ class MainViewModel(
     private val _selectedStatusFilter = MutableStateFlow("ALL")
     val selectedStatusFilter: StateFlow<String> = _selectedStatusFilter.asStateFlow()
 
-    // === Real-time notifications ===
-    private val _notificationAlerts = MutableSharedFlow<NotificationAlert>(extraBufferCapacity = 16)
-    val notificationAlerts: SharedFlow<NotificationAlert> = _notificationAlerts.asSharedFlow()
+    // === Database Flows ===
+    val partners: StateFlow<List<CscPartner>> = repository.allPartners
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private var hasAppointmentBaseline = false
-    private val knownAppointmentSnapshots = mutableMapOf<String, Pair<String, String>>() // docId -> (status, date|time)
+    val appointments: StateFlow<List<Appointment>> = repository.allAppointments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val isAdminAccount: Boolean
-        get() = cloudRepo.isBootstrappedAdmin()
-
-    private fun <T> Flow<List<T>>.catchFirestoreList(label: String): Flow<List<T>> =
-        catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing $label", rootError)
-            _syncError.value = rootError.localizedMessage ?: "Failed to sync $label"
-            emit(emptyList())
-        }
-
-    // Partners linked to this Google account (used for 1-tap partner resume on LoginScreen)
-    val linkedPartners: StateFlow<List<CscPartner>> = cloudRepo.observeMyPartners(currentUserId)
-        .catchFirestoreList("linked partners")
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
-
-    // Active role-scoped streams
-    val partners: StateFlow<List<CscPartner>> = _currentRole
-        .flatMapLatest { role ->
-            when (role) {
-                "ADMIN" -> cloudRepo.observeAllPartners().catchFirestoreList("partners")
-                "PARTNER" -> cloudRepo.observeMyPartners(currentUserId).catchFirestoreList("my partner")
-                else -> flowOf(emptyList())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
-
-    val appointments: StateFlow<List<Appointment>> = _currentRole
-        .flatMapLatest { role ->
-            when (role) {
-                "ADMIN" -> cloudRepo.observeAllAppointments().catchFirestoreList("appointments")
-                "PARTNER" -> cloudRepo.observePartnerAppointments(currentUserId).catchFirestoreList("partner appointments")
-                else -> flowOf(emptyList())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
-
-    val payments: StateFlow<List<CommissionPayment>> = _currentRole
-        .flatMapLatest { role ->
-            when (role) {
-                "ADMIN" -> cloudRepo.observeAllPayments().catchFirestoreList("payments")
-                "PARTNER" -> cloudRepo.observePartnerPayments(currentUserId).catchFirestoreList("partner payments")
-                else -> flowOf(emptyList())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+    val payments: StateFlow<List<CommissionPayment>> = repository.allPayments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        observeGlobalSettings()
-        observeAppointmentChangesForNotifications()
+        loadSettings()
     }
 
-    private fun observeGlobalSettings() {
+    private fun loadSettings() {
         viewModelScope.launch {
-            cloudRepo.observeAppSettings()
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    Log.w(TAG, "Error observing app settings", firestoreError ?: error)
-                }
-                .collect { settings ->
-                    if (settings != null) {
-                        _commissionAmount.value = settings.commissionAmount
-                        _centreName.value = settings.centreName
-                        _centreAddress.value = settings.centreAddress
-                        _centrePhone.value = settings.centrePhone
-                        _centreEmail.value = settings.centreEmail
-                    }
-                }
-        }
-    }
-
-    private fun observeAppointmentChangesForNotifications() {
-        viewModelScope.launch {
-            appointments.collect { list ->
-                val role = _currentRole.value
-                if (role == null) {
-                    hasAppointmentBaseline = false
-                    knownAppointmentSnapshots.clear()
-                    return@collect
-                }
-                if (!hasAppointmentBaseline) {
-                    list.forEach { app ->
-                        if (app.docId.isNotBlank()) {
-                            knownAppointmentSnapshots[app.docId] = app.status to "${app.appointmentDate}|${app.appointmentTime}"
-                        }
-                    }
-                    hasAppointmentBaseline = true
-                    return@collect
-                }
-
-                list.forEach { app ->
-                    val key = app.docId.ifBlank { return@forEach }
-                    val prev = knownAppointmentSnapshots[key]
-                    val currentSlot = "${app.appointmentDate}|${app.appointmentTime}"
-
-                    if (prev == null) {
-                        knownAppointmentSnapshots[key] = app.status to currentSlot
-                        if (role == "ADMIN") {
-                            val cscLabel = app.cscCentreName.ifBlank { app.cscPartnerName.ifBlank { app.partnerId } }
-                            _notificationAlerts.tryEmit(
-                                NotificationAlert(
-                                    channelId = NotificationHelper.CHANNEL_ADMIN_ALERTS,
-                                    title = "New CSC Appointment (${app.status})",
-                                    message = "${app.customerName} (${app.serviceType}) via $cscLabel • Token ${app.tokenNumber.ifBlank { "Pending" }}",
-                                    notificationId = key.hashCode()
-                                )
-                            )
-                        }
-                    } else if (prev.first != app.status || prev.second != currentSlot) {
-                        knownAppointmentSnapshots[key] = app.status to currentSlot
-                        if (role == "PARTNER") {
-                            val statusTitle = when (app.status) {
-                                "APPROVED" -> if (prev.first == "APPROVED") "Appointment Rescheduled" else "Appointment Approved!"
-                                "REJECTED" -> "Appointment Rejected"
-                                else -> "Appointment Status Updated"
-                            }
-                            val detailMsg = when (app.status) {
-                                "APPROVED" -> "${app.customerName} • ${app.appointmentId} (${app.tokenNumber}) on ${app.appointmentDate} at ${app.appointmentTime}"
-                                "REJECTED" -> "${app.customerName}: ${app.rejectionReason ?: "Check details"}"
-                                else -> "${app.customerName} status is now ${app.status}"
-                            }
-                            _notificationAlerts.tryEmit(
-                                NotificationAlert(
-                                    channelId = NotificationHelper.CHANNEL_PARTNER_ALERTS,
-                                    title = statusTitle,
-                                    message = detailMsg,
-                                    notificationId = key.hashCode()
-                                )
-                            )
-                        }
-                    }
-                }
+            repository.getSetting("commission_amount")?.toDoubleOrNull()?.let {
+                _commissionAmount.value = it
+            }
+            repository.getSetting("centre_name")?.takeIf { it.isNotBlank() }?.let {
+                _centreName.value = it
+            }
+            repository.getSetting("centre_address")?.let {
+                _centreAddress.value = it
+            }
+            repository.getSetting("centre_phone")?.let {
+                _centrePhone.value = it
+            }
+            repository.getSetting("centre_email")?.let {
+                _centreEmail.value = it
+            }
+            repository.getSetting("admin_username")?.takeIf { it.isNotBlank() }?.let {
+                adminUsernameSetting = it
+            }
+            repository.getSetting("admin_password")?.takeIf { it.isNotBlank() }?.let {
+                adminPasswordSetting = it
             }
         }
-    }
-
-    fun clearSyncError() {
-        _syncError.value = null
     }
 
     fun clearLoginError() {
         _loginError.value = null
     }
 
-    // === Portal Role Authentication ===
+    // === Authentication ===
 
     fun loginAdmin(username: String, pword: String): Boolean {
         _loginError.value = null
-        if (!cloudRepo.isBootstrappedAdmin()) {
-            _loginError.value = "Admin cloud access requires signing in with authorized Admin Google account (${CloudAskRepository.BOOTSTRAP_ADMIN_EMAIL})."
-            return false
-        }
-        return if (username.trim().lowercase() == "admin" && pword == "admin123") {
-            resetBaseline()
+        val expectedUser = adminUsernameSetting.ifBlank { "admin" }
+        val expectedPass = adminPasswordSetting.ifBlank { "admin123" }
+        return if (username.trim().equals(expectedUser, ignoreCase = true) && pword == expectedPass) {
             _currentRole.value = "ADMIN"
             _currentPartnerId.value = null
             _currentPartnerName.value = "Admin ASK Centre"
@@ -265,63 +125,40 @@ class MainViewModel(
         }
     }
 
-    fun loginAdminDirect(): Boolean {
-        _loginError.value = null
-        if (!cloudRepo.isBootstrappedAdmin()) {
-            _loginError.value = "Only verified ${CloudAskRepository.BOOTSTRAP_ADMIN_EMAIL} can enter Admin Portal."
-            return false
-        }
-        resetBaseline()
-        _currentRole.value = "ADMIN"
-        _currentPartnerId.value = null
-        _currentPartnerName.value = "Admin ASK Centre"
-        _currentPartnerCscName.value = null
-        return true
-    }
-
     fun loginPartner(partnerId: String, pword: String) {
         viewModelScope.launch {
             _loginError.value = null
-            _isAuthLoading.value = true
-            val result = cloudRepo.authenticateAndClaimPartner(partnerId, pword)
-            _isAuthLoading.value = false
-            result.onSuccess { partner ->
-                resetBaseline()
-                _currentRole.value = "PARTNER"
-                _currentPartnerId.value = partner.partnerId
-                _currentPartnerName.value = partner.name
-                _currentPartnerCscName.value = partner.cscName
-            }.onFailure { err ->
-                _loginError.value = err.localizedMessage ?: "CSC Partner login failed"
+            val cleanId = partnerId.trim()
+            if (cleanId.isBlank() || pword.isBlank()) {
+                _loginError.value = "Enter both CSC Partner ID and Password"
+                return@launch
             }
+            val partner = repository.getPartnerById(cleanId)
+            if (partner == null) {
+                _loginError.value = "CSC Partner ID not found"
+                return@launch
+            }
+            if (!partner.isActive) {
+                _loginError.value = "Your CSC Partner account has been Suspended/Deactivated. Contact Admin."
+                return@launch
+            }
+            if (partner.password != pword) {
+                _loginError.value = "Incorrect password for $cleanId"
+                return@launch
+            }
+            _currentRole.value = "PARTNER"
+            _currentPartnerId.value = partner.partnerId
+            _currentPartnerName.value = partner.name
+            _currentPartnerCscName.value = partner.cscName
         }
-    }
-
-    fun resumeLinkedPartner(partner: CscPartner) {
-        _loginError.value = null
-        if (!partner.isActive) {
-            _loginError.value = "Your CSC Partner account has been Suspended/Deactivated. Contact Admin."
-            return
-        }
-        resetBaseline()
-        _currentRole.value = "PARTNER"
-        _currentPartnerId.value = partner.partnerId
-        _currentPartnerName.value = partner.name
-        _currentPartnerCscName.value = partner.cscName
     }
 
     fun logout() {
-        resetBaseline()
         _currentRole.value = null
         _currentPartnerId.value = null
         _currentPartnerName.value = null
         _currentPartnerCscName.value = null
         _loginError.value = null
-    }
-
-    private fun resetBaseline() {
-        hasAppointmentBaseline = false
-        knownAppointmentSnapshots.clear()
     }
 
     // === CSC Partner Management ===
@@ -335,9 +172,29 @@ class MainViewModel(
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
-            val result = cloudRepo.createCscPartner(partnerId, name, cscName, pword)
-            result.onSuccess { onSuccess() }
-                .onFailure { onError(it.localizedMessage ?: "Failed to create CSC partner") }
+            val cleanId = partnerId.trim()
+            val cleanName = name.trim()
+            val cleanCsc = cscName.trim()
+            val cleanPass = pword.trim()
+            if (cleanId.isBlank() || cleanName.isBlank() || cleanPass.isBlank()) {
+                onError("Partner ID, Name, and Password are required")
+                return@launch
+            }
+            val existing = repository.getPartnerById(cleanId)
+            if (existing != null) {
+                onError("Partner ID '$cleanId' already exists")
+                return@launch
+            }
+            repository.insertPartner(
+                CscPartner(
+                    partnerId = cleanId,
+                    name = cleanName,
+                    cscName = cleanCsc,
+                    password = cleanPass,
+                    isActive = true
+                )
+            )
+            onSuccess()
         }
     }
 
@@ -349,54 +206,50 @@ class MainViewModel(
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
-            val result = cloudRepo.updateCscPartnerDetails(partnerId, name, cscName)
-            result.onSuccess {
-                if (_currentPartnerId.value == partnerId) {
-                    _currentPartnerName.value = name.trim()
-                    _currentPartnerCscName.value = cscName.trim()
-                }
-                onSuccess()
-            }.onFailure {
-                onError(it.localizedMessage ?: "Failed to update CSC partner")
+            val cleanName = name.trim()
+            val cleanCsc = cscName.trim()
+            if (cleanName.isBlank()) {
+                onError("Partner Name is required")
+                return@launch
             }
+            val existing = repository.getPartnerById(partnerId)
+            if (existing == null) {
+                onError("Partner not found")
+                return@launch
+            }
+            repository.updatePartner(existing.copy(name = cleanName, cscName = cleanCsc))
+            if (_currentPartnerId.value == partnerId) {
+                _currentPartnerName.value = cleanName
+                _currentPartnerCscName.value = cleanCsc
+            }
+            onSuccess()
         }
     }
 
     fun deletePartner(partnerId: String) {
         viewModelScope.launch {
-            cloudRepo.deletePartner(partnerId).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to delete partner"
-            }
+            repository.deletePartner(partnerId)
         }
     }
 
     fun togglePartnerStatus(partnerId: String) {
         viewModelScope.launch {
-            val partner = partners.value.find { it.partnerId == partnerId } ?: return@launch
-            cloudRepo.setPartnerActive(partnerId, !partner.isActive).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to update partner status"
-            }
+            val existing = repository.getPartnerById(partnerId) ?: return@launch
+            repository.updatePartner(existing.copy(isActive = !existing.isActive))
         }
     }
 
     fun resetPartnerPassword(
         partnerId: String,
         newPword: String,
-        unlinkDevice: Boolean = false,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            cloudRepo.resetPartnerPassword(partnerId, newPword, unlinkDevice)
-                .onSuccess { onSuccess() }
-                .onFailure { _syncError.value = it.localizedMessage ?: "Failed to reset password" }
-        }
-    }
-
-    fun unlinkPartnerDevice(partnerId: String) {
-        viewModelScope.launch {
-            cloudRepo.unlinkPartnerDevice(partnerId).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to unlink partner Google account"
-            }
+            val cleanPass = newPword.trim()
+            if (cleanPass.isBlank()) return@launch
+            val existing = repository.getPartnerById(partnerId) ?: return@launch
+            repository.updatePartner(existing.copy(password = cleanPass))
+            onSuccess()
         }
     }
 
@@ -429,101 +282,153 @@ class MainViewModel(
                 onError("No logged-in partner session")
                 return@launch
             }
-            val partner = partners.value.find { it.partnerId == partnerId }
+            if (customerName.isBlank()) {
+                onError("Customer Name is required")
+                return@launch
+            }
+            if (mobileNumber.trim().length != 10) {
+                onError("Valid 10-digit Mobile Number is required")
+                return@launch
+            }
+            if (aadhaarNumber.trim().length != 12) {
+                onError("Valid 12-digit Aadhaar Number is required")
+                return@launch
+            }
+            if (fatherHusbandName.isBlank() || dob.isBlank() || village.isBlank() || address.isBlank()) {
+                onError("Please fill all required demographic fields")
+                return@launch
+            }
+            if (pinCode.trim().length != 6) {
+                onError("Valid 6-digit PIN Code is required")
+                return@launch
+            }
+            if (cscStampPath == null) {
+                onError("Mandatory CSC Stamp Document upload is missing")
+                return@launch
+            }
+
+            val partner = repository.getPartnerById(partnerId)
             val resolvedPartnerName = partner?.name?.takeIf { it.isNotBlank() } ?: (_currentPartnerName.value ?: "")
             val resolvedCscName = partner?.cscName?.takeIf { it.isNotBlank() } ?: (_currentPartnerCscName.value ?: "")
 
-            val targetDate = preferredDate.trim().ifBlank { cloudRepo.defaultTomorrowDate() }
-            val targetTime = preferredTime.trim().ifBlank { "10:30 AM" }
+            val scheduleDate = preferredDate.trim().ifBlank { defaultTomorrowDate() }
+            val scheduleTime = preferredTime.trim().ifBlank { "10:30 AM" }
+            val maskedAadhaar = "XXXX-XXXX-${aadhaarNumber.trim().takeLast(4)}"
+
             val sameDayApprovedCount = appointments.value.count {
-                it.status == "APPROVED" && it.appointmentDate == targetDate
+                it.status == "APPROVED" && it.appointmentDate == scheduleDate
             }
 
-            val result = cloudRepo.createAutoApprovedAppointment(
-                partnerId = partnerId,
-                partnerName = resolvedPartnerName,
-                cscCentreName = resolvedCscName,
-                customerName = customerName,
-                mobileNumber = mobileNumber,
-                aadhaarNumber = aadhaarNumber,
-                fatherHusbandName = fatherHusbandName,
-                dob = dob,
-                gender = gender,
-                village = village,
-                address = address,
-                pinCode = pinCode,
+            val draft = Appointment(
+                appointmentId = "",
+                tokenNumber = "",
+                customerName = customerName.trim(),
+                mobileNumber = mobileNumber.trim(),
+                aadhaarMasked = maskedAadhaar,
+                fatherHusbandName = fatherHusbandName.trim(),
+                dob = dob.trim(),
+                gender = gender.trim(),
+                village = village.trim(),
+                address = address.trim(),
+                pinCode = pinCode.trim(),
                 serviceType = serviceType,
                 photographPath = photographPath,
                 aadhaarCopyPath = aadhaarCopyPath,
                 supportingDocPath = supportingDocPath,
                 cscStampPath = cscStampPath,
-                remarks = remarks,
-                existingApprovedCountForDate = sameDayApprovedCount,
-                scheduleDate = targetDate,
-                scheduleTime = targetTime
+                remarks = remarks?.trim()?.takeIf { it.isNotBlank() },
+                status = "APPROVED",
+                partnerId = partnerId,
+                cscPartnerName = resolvedPartnerName,
+                cscCentreName = resolvedCscName,
+                appointmentDate = scheduleDate,
+                appointmentTime = scheduleTime
             )
 
-            result.onSuccess { createdApp ->
-                knownAppointmentSnapshots[createdApp.docId] =
-                    createdApp.status to "${createdApp.appointmentDate}|${createdApp.appointmentTime}"
-                _notificationAlerts.tryEmit(
-                    NotificationAlert(
-                        channelId = NotificationHelper.CHANNEL_PARTNER_ALERTS,
-                        title = "Appointment Auto-Approved!",
-                        message = "Slip ready: ${createdApp.appointmentId} (${createdApp.tokenNumber}) for ${createdApp.customerName}",
-                        notificationId = createdApp.docId.hashCode()
-                    )
-                )
-                onSuccess(createdApp)
-            }.onFailure { err ->
-                onError(err.localizedMessage ?: "Failed to submit appointment")
-            }
+            val insertedId = repository.insertAppointment(draft).toInt()
+            val year = Calendar.getInstance().get(Calendar.YEAR)
+            val generatedAppointmentId = "ASK-$year-${insertedId.toString().padStart(4, '0')}"
+            val generatedToken = "T-${(sameDayApprovedCount + 1).toString().padStart(3, '0')}"
+            val cscCentreLabel = resolvedCscName.ifBlank { resolvedPartnerName }
+            val qrPayload = "$generatedAppointmentId|$generatedToken|${customerName.trim()}|$serviceType|$scheduleDate|$scheduleTime|$cscCentreLabel"
+
+            val autoApprovedApp = draft.copy(
+                id = insertedId,
+                appointmentId = generatedAppointmentId,
+                tokenNumber = generatedToken,
+                qrCodeData = qrPayload
+            )
+            repository.updateAppointment(autoApprovedApp)
+            onSuccess(autoApprovedApp)
         }
     }
 
-    fun approveAppointment(appointmentDocId: String, selectedDate: String, selectedTime: String) {
+    fun approveAppointment(appointmentId: Int, selectedDate: String, selectedTime: String) {
         viewModelScope.launch {
-            val app = appointments.value.find { it.docId == appointmentDocId } ?: return@launch
-            val partner = partners.value.find { it.partnerId == app.partnerId }
+            val app = repository.getAppointmentById(appointmentId) ?: return@launch
+            val partner = repository.getPartnerById(app.partnerId)
             val cscCentre = partner?.cscName?.takeIf { it.isNotBlank() } ?: app.cscCentreName
             val cscPartner = partner?.name?.takeIf { it.isNotBlank() } ?: app.cscPartnerName
+
+            val year = Calendar.getInstance().get(Calendar.YEAR)
+            val finalAppointmentId = app.appointmentId.ifBlank {
+                "ASK-$year-${app.id.toString().padStart(4, '0')}"
+            }
             val sameDayApproved = appointments.value.count {
                 it.status == "APPROVED" && it.appointmentDate == selectedDate
             }
-            cloudRepo.approveAppointment(
-                appointment = app,
-                selectedDate = selectedDate,
-                selectedTime = selectedTime,
-                cscCentreName = cscCentre,
-                cscPartnerName = cscPartner,
-                sameDayApprovedCount = sameDayApproved
-            ).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to approve appointment"
+            val finalToken = app.tokenNumber.ifBlank {
+                "T-${(sameDayApproved + 1).toString().padStart(3, '0')}"
             }
+            val cscCentreLabel = cscCentre.ifBlank { cscPartner }
+            val qrPayload = "$finalAppointmentId|$finalToken|${app.customerName}|${app.serviceType}|$selectedDate|$selectedTime|$cscCentreLabel"
+
+            repository.updateAppointment(
+                app.copy(
+                    status = "APPROVED",
+                    appointmentId = finalAppointmentId,
+                    tokenNumber = finalToken,
+                    appointmentDate = selectedDate,
+                    appointmentTime = selectedTime,
+                    cscCentreName = cscCentre,
+                    cscPartnerName = cscPartner,
+                    qrCodeData = qrPayload,
+                    rejectionReason = null
+                )
+            )
         }
     }
 
-    fun rejectAppointment(appointmentDocId: String, reason: String) {
+    fun rejectAppointment(appointmentId: Int, reason: String) {
         viewModelScope.launch {
-            cloudRepo.rejectAppointment(appointmentDocId, reason).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to reject appointment"
-            }
+            val app = repository.getAppointmentById(appointmentId) ?: return@launch
+            repository.updateAppointment(
+                app.copy(
+                    status = "REJECTED",
+                    rejectionReason = reason.trim().ifBlank { "Rejected by Admin" }
+                )
+            )
         }
     }
 
-    fun rescheduleAppointment(appointmentDocId: String, date: String, time: String) {
+    fun rescheduleAppointment(appointmentId: Int, date: String, time: String) {
         viewModelScope.launch {
-            cloudRepo.rescheduleAppointment(appointmentDocId, date, time).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to reschedule appointment"
-            }
+            val app = repository.getAppointmentById(appointmentId) ?: return@launch
+            val cscCentreLabel = app.cscCentreName.ifBlank { app.cscPartnerName }
+            val updatedQr = "${app.appointmentId}|${app.tokenNumber}|${app.customerName}|${app.serviceType}|$date|$time|$cscCentreLabel"
+            repository.updateAppointment(
+                app.copy(
+                    appointmentDate = date,
+                    appointmentTime = time,
+                    qrCodeData = updatedQr
+                )
+            )
         }
     }
 
-    fun deleteAppointment(appointmentDocId: String) {
+    fun deleteAppointment(appointmentId: Int) {
         viewModelScope.launch {
-            cloudRepo.deleteAppointment(appointmentDocId).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to delete appointment"
-            }
+            repository.deleteAppointmentById(appointmentId)
         }
     }
 
@@ -531,17 +436,14 @@ class MainViewModel(
 
     fun payCommission(partnerId: String, amount: Double, referenceId: String?, remarks: String?) {
         viewModelScope.launch {
-            val partner = partners.value.find { it.partnerId == partnerId }
-            val partnerUid = partner?.ownerUid ?: ""
-            cloudRepo.recordCommissionPayment(
-                partnerUid = partnerUid,
-                partnerId = partnerId,
-                amount = amount,
-                referenceId = referenceId,
-                remarks = remarks
-            ).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to record commission payment"
-            }
+            repository.insertPayment(
+                CommissionPayment(
+                    partnerId = partnerId,
+                    amount = amount,
+                    referenceId = referenceId?.trim()?.takeIf { it.isNotBlank() },
+                    remarks = remarks?.trim()?.takeIf { it.isNotBlank() }
+                )
+            )
         }
     }
 
@@ -553,9 +455,17 @@ class MainViewModel(
         email: String
     ) {
         viewModelScope.launch {
-            cloudRepo.saveAppSettings(commission, name, address, phone, email).onFailure {
-                _syncError.value = it.localizedMessage ?: "Failed to save settings"
-            }
+            repository.saveSetting("commission_amount", commission.toString())
+            repository.saveSetting("centre_name", name.trim())
+            repository.saveSetting("centre_address", address.trim())
+            repository.saveSetting("centre_phone", phone.trim())
+            repository.saveSetting("centre_email", email.trim())
+
+            _commissionAmount.value = commission
+            _centreName.value = name.trim()
+            _centreAddress.value = address.trim()
+            _centrePhone.value = phone.trim()
+            _centreEmail.value = email.trim()
         }
     }
 
@@ -616,9 +526,10 @@ class MainViewModel(
         }.sortedByDescending { it.timeframe }
     }
 
-    private companion object {
-        const val TAG = "MainViewModel"
-        const val STOP_TIMEOUT_MILLIS = 5000L
+    private fun defaultTomorrowDate(): String {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+        return SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(cal.time)
     }
 }
 

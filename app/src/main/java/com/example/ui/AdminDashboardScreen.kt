@@ -41,7 +41,7 @@ import java.util.*
 fun AdminDashboardScreen(
     viewModel: MainViewModel,
     onLogout: () -> Unit,
-    onNavigateToAppointmentDetail: (String) -> Unit
+    onNavigateToAppointmentDetail: (Int) -> Unit
 ) {
     val centreName by viewModel.centreName.collectAsState()
     val appointments by viewModel.appointments.collectAsState()
@@ -145,7 +145,7 @@ fun AdminAppointmentsTab(
     viewModel: MainViewModel,
     appointments: List<Appointment>,
     partners: List<CscPartner>,
-    onNavigateToAppointmentDetail: (String) -> Unit
+    onNavigateToAppointmentDetail: (Int) -> Unit
 ) {
     val searchQuery by viewModel.appointmentSearchQuery.collectAsState()
     val selectedFilter by viewModel.selectedStatusFilter.collectAsState()
@@ -277,7 +277,7 @@ fun AdminAppointmentsTab(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filteredAppointments, key = { it.docId.ifBlank { it.id.toString() } }) { app ->
+                items(filteredAppointments, key = { it.id }) { app ->
                     val partner = partnerMap[app.partnerId]
                     val cscLabel = partner?.cscName?.takeIf { it.isNotBlank() }
                         ?: app.cscCentreName.takeIf { it.isNotBlank() }
@@ -286,7 +286,7 @@ fun AdminAppointmentsTab(
                     AppointmentCard(
                         app = app,
                         cscDisplayName = cscLabel,
-                        onClick = { onNavigateToAppointmentDetail(app.docId) }
+                        onClick = { onNavigateToAppointmentDetail(app.id) }
                     )
                 }
             }
@@ -760,41 +760,24 @@ fun AdminPartnersTab(
     // RESET PASSWORD DIALOG
     if (showPasswordResetDialog != null) {
         var newPword by remember { mutableStateOf("") }
-        var unlinkDevice by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showPasswordResetDialog = null },
             title = { Text("Reset CSC Partner Password") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = newPword,
-                        onValueChange = { newPword = it },
-                        label = { Text("New Password") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("reset_password_input")
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { unlinkDevice = !unlinkDevice }
-                    ) {
-                        Checkbox(
-                            checked = unlinkDevice,
-                            onCheckedChange = { unlinkDevice = it }
-                        )
-                        Text(
-                            text = "Also unlink linked Google account (allow login on new phone)",
-                            fontSize = 12.sp
-                        )
-                    }
-                }
+                OutlinedTextField(
+                    value = newPword,
+                    onValueChange = { newPword = it },
+                    label = { Text("New Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("reset_password_input")
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         viewModel.resetPartnerPassword(
                             partnerId = showPasswordResetDialog!!,
-                            newPword = newPword,
-                            unlinkDevice = unlinkDevice
+                            newPword = newPword
                         ) {
                             showPasswordResetDialog = null
                         }
